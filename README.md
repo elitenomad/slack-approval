@@ -4,7 +4,7 @@ A GitHub Action that pauses a workflow until the right people approve it in Slac
 
 ## Why this fork
 
-This is a maintained fork of [TigerWest/slack-approval](https://github.com/TigerWest/slack-approval), which has had no updates since November 2024. I fixed the issues that stopped it working as a deployment gate and released the changes as v1.0.4 to v1.2.0:
+This is a maintained fork of [TigerWest/slack-approval](https://github.com/TigerWest/slack-approval), which has had no updates since November 2024. I fixed the issues that stopped it working as a deployment gate and released the changes as v1.0.4 to v1.2.1:
 
 - The "Approve" and "Reject" buttons sit in the main message instead of a thread reply.
 - Button IDs include `UNIQUE_STEP_ID`, so one workflow can run several approval steps in parallel.
@@ -38,9 +38,11 @@ Several steps can wait for approval at once if each one has a distinct `UNIQUE_S
 
 The relay needs the `channels:history` scope, plus `groups:history` for private channels. Without them, the action logs a warning and falls back to asking the user to click again.
 
-## Upgrading to v1.2.0
+## Upgrading to v1.2.x
 
-Add `channels:history` and `groups:history` to the Slack app's bot scopes (see the manifest below), then reinstall the app to your workspace. No workflow changes are needed.
+Add `channels:history` and `groups:history` to the Slack app's bot scopes (see the manifest below), then reinstall the app to your workspace. The bot user must also be a member of the approval channel (`/invite @<bot>`): `chat:write.public` lets it post without joining, but reading threads needs membership. No workflow changes are needed.
+
+If the relay can't work, the step logs `Click relay off (<Slack error>)` with the fix, for example `not_in_channel` or `missing_scope`.
 
 # How To Use
 
@@ -87,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: send approval
-        uses: elitenomad/slack-approval@v1.2.0
+        uses: elitenomad/slack-approval@v1.2.1
         env:
           SLACK_APP_TOKEN: ${{ secrets.SLACK_APP_TOKEN }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

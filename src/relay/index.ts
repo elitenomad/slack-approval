@@ -53,16 +53,26 @@ export async function relayClick(
 }
 
 /** True if this token can read the message's thread (i.e. has the history scope for this channel). */
-export async function canReadRelays(
+export type RelayAccess = { readable: true } | { readable: false; reason: string; fix: string };
+
+const FIXES: Record<string, string> = {
+  not_in_channel: "invite the app's bot user to the channel (/invite @<bot>)",
+  missing_scope: "add the channels:history and groups:history scopes and reinstall the app",
+  channel_not_found: "check SLACK_CHANNEL_ID and invite the app's bot user to the channel",
+};
+
+/** Probes whether this Step can read its own thread, i.e. whether the Click relay can work. */
+export async function checkRelayAccess(
   client: Pick<RelayClient, "conversations">,
   channelId: string,
   messageTs: string,
-): Promise<boolean> {
+): Promise<RelayAccess> {
   try {
     await client.conversations.replies({ channel: channelId, ts: messageTs, limit: 1 });
-    return true;
-  } catch {
-    return false;
+    return { readable: true };
+  } catch (err) {
+    const reason = slackError(err).code ?? (err instanceof Error ? err.message : String(err));
+    return { readable: false, reason, fix: FIXES[reason] ?? FIXES.missing_scope };
   }
 }
 

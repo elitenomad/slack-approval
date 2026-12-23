@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createFakeChat } from "../message/fake-chat";
-import { canReadRelays, relayClick, watchRelays, type RelayedClick } from ".";
+import { checkRelayAccess, relayClick, watchRelays, type RelayedClick } from ".";
 
 const MSG = "1700.000";
 
@@ -171,11 +171,31 @@ describe("Click relay safety", () => {
   });
 });
 
-describe("canReadRelays", () => {
-  it("is true when the thread can be read, false on a missing scope", async () => {
+describe("checkRelayAccess", () => {
+  it("is readable when the thread can be read", async () => {
     const fake = createFakeChat();
-    expect(await canReadRelays(fake, "C1", MSG)).toBe(true);
+    expect(await checkRelayAccess(fake, "C1", MSG)).toEqual({ readable: true });
+  });
+
+  it("names Slack's error and how to fix it", async () => {
+    const fake = createFakeChat();
+    fake.fail("replies", "not_in_channel");
+    expect(await checkRelayAccess(fake, "C1", MSG)).toEqual({
+      readable: false,
+      reason: "not_in_channel",
+      fix: "invite the app's bot user to the channel (/invite @<bot>)",
+    });
     fake.fail("replies", "missing_scope");
-    expect(await canReadRelays(fake, "C1", MSG)).toBe(false);
+    expect(await checkRelayAccess(fake, "C1", MSG)).toMatchObject({
+      readable: false,
+      reason: "missing_scope",
+      fix: "add the channels:history and groups:history scopes and reinstall the app",
+    });
+  });
+
+  it("still reports unknown failures", async () => {
+    const fake = createFakeChat();
+    fake.fail("replies");
+    expect(await checkRelayAccess(fake, "C1", MSG)).toMatchObject({ readable: false, reason: "replies failed" });
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@elitenomad/slack-approval",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "GitHub Action that posts a Slack approval request with Approve/Reject buttons and blocks the workflow until the configured number of approvers respond.",
   "main": "dist/index.js",
   "scripts": {

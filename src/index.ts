@@ -6,7 +6,7 @@ import { createApprovalMessage } from "./message";
 import { readStep } from "./step";
 import { loadConfig } from "./config";
 import { createButtonHandler, createForeignClickHandler, handleRelayedClick } from "./handlers";
-import { canReadRelays, watchRelays } from "./relay";
+import { checkRelayAccess, watchRelays } from "./relay";
 
 async function run(): Promise<void> {
   try {
@@ -44,10 +44,11 @@ async function run(): Promise<void> {
 
     const messageTs = await message.publish();
     core.setOutput("mainMessageTs", messageTs);
-    const relayReadable = await canReadRelays(web, slack.channelId, messageTs);
-    if (!relayReadable) {
+    const relayAccess = await checkRelayAccess(web, slack.channelId, messageTs);
+    const relayReadable = relayAccess.readable;
+    if (!relayAccess.readable) {
       core.warning(
-        "Click relay off: the Slack app can't read message threads. Add the channels:history and groups:history scopes and reinstall the app; until then, clicks Slack delivers to another parallel step must be clicked again.",
+        `Click relay off (${relayAccess.reason}): ${relayAccess.fix}. Until then, clicks Slack delivers to another parallel step must be clicked again.`,
       );
     }
 
