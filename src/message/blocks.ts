@@ -81,10 +81,36 @@ export function renderQueuedBlock(userId: string, kind: "approve" | "reject") {
   return section(`⏳ *Queued ${kind === "approve" ? "approval" : "rejection"}* from <@${userId}>...`);
 }
 
-export function renderRejectionBlock(userId: string, now: Date = new Date()) {
-  return section(`❌ *Request Rejected*\nRejected by <@${userId}> on ${now.toLocaleString()}`);
+export function renderRejectionBlock() {
+  return section("❌ *Request Rejected*");
 }
 
 export function renderCancelledBlock() {
-  return section("⏹ *Request Cancelled*\nThe job was cancelled or timed out before a decision was made.");
+  return section("⏹ *Request Cancelled*");
+}
+
+/** Slack date token: each reader sees the time in their own time zone. */
+function slackDate(now: Date) {
+  return `<!date^${Math.floor(now.getTime() / 1000)}^{date_short_pretty} {time}|${now.toISOString()}>`;
+}
+
+export type Outcome =
+  | { kind: "approved"; approvers: readonly string[] }
+  | { kind: "rejected"; userId: string }
+  | { kind: "cancelled" };
+
+export function renderOutcomeLine(outcome: Outcome, now: Date) {
+  const what =
+    outcome.kind === "approved"
+      ? `✅ Approved by ${mention(outcome.approvers)}`
+      : outcome.kind === "rejected"
+        ? `❌ Rejected by <@${outcome.userId}>`
+        : "⏹ Cancelled: job cancelled or timed out";
+  return { type: "context", elements: [{ type: "mrkdwn", text: `${what} · ${slackDate(now)}` }] };
+}
+
+/** A payload with text but no blocks becomes a section block, so chat.update never keeps stale blocks. */
+export function withBlocks(payload: any): { text?: string; blocks: any[] } & Record<string, any> {
+  if (payload.blocks?.length) return payload;
+  return { ...payload, blocks: payload.text ? [section(payload.text)] : [] };
 }

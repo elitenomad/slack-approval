@@ -3,6 +3,9 @@ import type { ApprovalConfig } from "../config";
 import type { Step } from "../step";
 import {
   hasPayload,
+  renderOutcomeLine,
+  withBlocks,
+  type Outcome,
   renderCancelledBlock,
   renderQueuedBlock,
   renderRejectionBlock,
@@ -36,15 +39,22 @@ export interface ApprovalMessageOptions {
   state: ApprovalState;
   step: Step;
   logger?: { warn(msg: string): void };
+  now?: () => Date;
 }
 
 /** The Slack message a Step renders into, and every transition it goes through. */
 export function createApprovalMessage(opts: ApprovalMessageOptions): ApprovalMessage {
-  const { chat, channelId, config, state, step, logger = console } = opts;
+  const { chat, channelId, config, state, step, logger = console, now = () => new Date() } = opts;
   let ts = config.baseMessageTs;
 
   const request = () => renderRequest(config.baseMessagePayload, state, step);
   const replaceStatus = (...blocks: any[]) => [...request().blocks.slice(0, -2), ...blocks];
+  const finish = (payload: any, outcome: Outcome) => {
+    const p = withBlocks(payload);
+    // Slack allows 50 blocks; a full payload gives up its last block to the Outcome line.
+    const kept = p.blocks.length >= 50 ? p.blocks.slice(0, 49) : p.blocks;
+    return { ...p, blocks: [...kept, renderOutcomeLine(outcome, now())] };
+  };
   const update = (payload: Record<string, any>) => chat.update({ channel: channelId, ts, ...payload });
 
   return {
@@ -69,23 +79,22 @@ export function createApprovalMessage(opts: ApprovalMessageOptions): ApprovalMes
     },
 
     async showApproved() {
-      await update(hasPayload(config.successMessagePayload) ? config.successMessagePayload : request());
+      const base = hasPayload(config.successMessagePayload) ? config.successMessagePayload : request();
+      await update(finish(base, { kind: "approved", approvers: state.approvers }));
     },
 
     async showRejected(userId) {
-      await update(
-        hasPayload(config.failMessagePayload)
-          ? config.failMessagePayload
-          : { text: `❌ Request rejected by <@${userId}>`, blocks: replaceStatus(renderRejectionBlock(userId)) },
-      );
+      const base = hasPayload(config.failMessagePayload)
+        ? config.failMessagePayload
+        : { text: `❌ Request rejected by <@${userId}>`, blocks: replaceStatus(renderRejectionBlock()) };
+      await update(finish(base, { kind: "rejected", userId }));
     },
 
     async showCancelled() {
-      await update(
-        hasPayload(config.failMessagePayload)
-          ? config.failMessagePayload
-          : { text: "⏹ Request cancelled", blocks: replaceStatus(renderCancelledBlock()) },
-      );
+      const base = hasPayload(config.failMessagePayload)
+        ? config.failMessagePayload
+        : { text: "⏹ Request cancelled", blocks: replaceStatus(renderCancelledBlock()) };
+      await update(finish(base, { kind: "cancelled" }));
     },
   };
 }

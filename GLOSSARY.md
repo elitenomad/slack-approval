@@ -33,4 +33,8 @@ In code: the **Approval message module** (`src/message/`) owns it and its transi
 
 **Queued**: transient message state shown right after a click is accepted, before the Approval or Rejection is rendered.
 
-**Foreign click**: a click whose Step action id belongs to another Step but arrived on this Step's socket, because Slack spreads clicks across every Socket Mode connection sharing the app token. It is acknowledged and the user is asked to click again; it never changes this Step's state.
+**Foreign click**: a click whose Step action id belongs to another Step but arrived on this Step's socket, because Slack spreads clicks across every Socket Mode connection sharing the app token. It is acknowledged and passed to its owner through the **Click relay**; the receiving Step never changes its own state for it.
+
+**Click relay**: how a Foreign click reaches its owner. The receiving Step posts a thread reply under the clicked message carrying `{stepId, runIdentity, kind, userId}` as Slack message metadata (`slack_approval_click`). The owning Step checks its thread every 6 seconds, applies each relay once through the same rules as a direct click, and deletes it. Lives in `src/relay/`.
+
+**Outcome line**: the context block ending every final Approval message: who approved / rejected, or that the Step was cancelled, with the time.

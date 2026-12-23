@@ -5,7 +5,8 @@ import { ApprovalState } from "./state";
 import { createApprovalMessage } from "./message";
 import { readStep } from "./step";
 import { loadConfig } from "./config";
-import { createApproveHandler, createRejectHandler } from "./handlers";
+import { createButtonHandler, createForeignClickHandler, handleRelayedClick } from "./handlers";
+import { canReadRelays, watchRelays } from "./relay";
 
 async function run(): Promise<void> {
   try {
@@ -28,6 +29,9 @@ async function run(): Promise<void> {
     });
 
     const web = new WebClient(slack.botToken);
+    // Relays are only read from replies newer than this Step's start, posted by this bot.
+    const startedAt = (Date.now() / 1000 - 5).toFixed(6);
+    const { bot_id: botId = "" } = await web.auth.test();
     const step = readStep(uniqueStepId);
     const message = createApprovalMessage({
       chat: web.chat,
@@ -38,7 +42,14 @@ async function run(): Promise<void> {
       logger: { warn: (m) => core.warning(m) },
     });
 
-    core.setOutput("mainMessageTs", await message.publish());
+    const messageTs = await message.publish();
+    core.setOutput("mainMessageTs", messageTs);
+    const relayReadable = await canReadRelays(web, slack.channelId, messageTs);
+    if (!relayReadable) {
+      core.warning(
+        "Click relay off: the Slack app can't read message threads. Add the channels:history and groups:history scopes and reinstall the app; until then, clicks Slack delivers to another parallel step must be clicked again.",
+      );
+    }
 
     let resolveExit!: (code: number) => void;
     const exitCode = new Promise<number>((resolve) => {
@@ -65,40 +76,35 @@ async function run(): Promise<void> {
     process.on("SIGBREAK", cancelHandler);
 
     const handlerDeps = { state, message, runIdentity: step.runIdentity, exit: signalExit };
-    app.action(`slack-approval-approve-${uniqueStepId}`, createApproveHandler(handlerDeps));
-    app.action(`slack-approval-reject-${uniqueStepId}`, createRejectHandler(handlerDeps));
+    app.action(`slack-approval-approve-${uniqueStepId}`, createButtonHandler(handlerDeps));
+    app.action(`slack-approval-reject-${uniqueStepId}`, createButtonHandler(handlerDeps));
 
-    // Catch-all: when multiple parallel jobs share one Slack app token, every job opens its
-    // own Socket Mode connection and Slack load-balances clicks across them. A click can land
-    // on a process whose handler isn't registered for that action_id; without an ack, Slack
-    // shows the yellow ⚠️ triangle after 3s. This catch-all acks any slack-approval-* action
-    // so foreign sockets stop timing out. The owning process's specific handler still runs in
-    // parallel and performs the real state mutation + message updates.
-    app.action(/^slack-approval-(approve|reject)-/, async ({ ack, action, respond, logger }) => {
-      await ack();
-      const aid = (action as { action_id?: string }).action_id;
-      if (typeof aid !== "string" || aid.endsWith(`-${uniqueStepId}`)) {
-        return;
-      }
-      logger.info(
-        `Foreign action ${aid} received on step "${uniqueStepId}" socket; acked but ignored (owner socket did not pick it up).`,
-      );
-      if (!respond) return;
-      try {
-        await respond({
-          response_type: "ephemeral",
-          replace_original: false,
-          text: "🔄 Click didn't reach the right approval handler — please click again. (Slack load-balances button clicks across parallel approval jobs; with N parallel approvals you may need a few tries before Slack routes the click to the owner.)",
-        });
-      } catch (err) {
-        logger.warn(`Failed to send retry hint: ${err}`);
-      }
+    // Steps sharing one app token each open a Socket Mode connection, and Slack delivers each
+    // click to any one of them. A Step that gets another Step's click relays it as a thread
+    // reply; every Step watches its own thread for relays (see src/relay).
+    app.action(/^slack-approval-(approve|reject)-/, createForeignClickHandler(uniqueStepId, { canRelay: () => relayReadable }));
+    const relayLogger = {
+      info: (m: string) => core.info(m),
+      warn: (m: string) => core.warning(m),
+      error: (m: string) => core.error(m),
+    };
+    const watcher = relayReadable && watchRelays({
+      client: web,
+      botId,
+      oldest: startedAt,
+      channelId: slack.channelId,
+      messageTs,
+      stepId: uniqueStepId,
+      runIdentity: step.runIdentity,
+      onClick: handleRelayedClick(handlerDeps, { client: web, channelId: slack.channelId, logger: relayLogger }),
+      logger: relayLogger,
     });
 
     await app.start(3000);
     console.log("Waiting Approval reaction.....");
 
     const code = await exitCode;
+    if (watcher) await watcher.stop();
 
     try {
       await app.stop();

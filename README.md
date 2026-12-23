@@ -4,11 +4,12 @@ A GitHub Action that pauses a workflow until the right people approve it in Slac
 
 ## Why this fork
 
-This is a maintained fork of [TigerWest/slack-approval](https://github.com/TigerWest/slack-approval), which has had no updates since November 2024. I fixed the issues that stopped it working as a deployment gate and released the changes as v1.0.4 to v1.1.0:
+This is a maintained fork of [TigerWest/slack-approval](https://github.com/TigerWest/slack-approval), which has had no updates since November 2024. I fixed the issues that stopped it working as a deployment gate and released the changes as v1.0.4 to v1.2.0:
 
 - The "Approve" and "Reject" buttons sit in the main message instead of a thread reply.
 - Button IDs include `UNIQUE_STEP_ID`, so one workflow can run several approval steps in parallel.
 - Approve and reject each update the message with your own `successMessagePayload` or `failMessagePayload`. Without those, the message shows an "Approval Complete", "Request Rejected" or "Request Cancelled" status.
+- v1.2.0 relays clicks Slack delivers to the wrong parallel step, so they count on the first try, and ends every final message with who approved, rejected or cancelled, and when.
 - v1.1.0 bundles the action into `dist/` (no `npm install` needed), shows a "Queued…" notice on each click, and asks the user to click again when Slack delivers a click to the wrong parallel step.
 
 ## Request
@@ -22,16 +23,24 @@ This is a maintained fork of [TigerWest/slack-approval](https://github.com/Tiger
 
 - Once `minimumApprovalCount` approvals are in, the step succeeds and the next steps run.
 - The message is replaced with `successMessagePayload` (screenshot above). Without one, the request stays up with an "🎉 Approval Complete!" status.
+- Either way, the message ends with "✅ Approved by @a, @b · {time}", so anyone reading the channel later can see what happened.
 
 ## Reject and cancel
 <image src="img/rejected.png" width="800" height="100" />
 
 - Clicking **Reject**, cancelling the workflow, or hitting `timeout-minutes` fails the step.
-- The message is replaced with `failMessagePayload` (screenshot above). Without one, the buttons are replaced by "❌ Request Rejected · Rejected by @user" or "⏹ Request Cancelled".
+- The message is replaced with `failMessagePayload` (screenshot above). Without one, the buttons are replaced by "❌ Request Rejected" or "⏹ Request Cancelled". A payload with only `text` is shown as a message block.
+- Either way, the message ends with "❌ Rejected by @user · {time}" or "⏹ Cancelled: job cancelled or timed out · {time}".
 
 ## Parallel approval steps
 
-Several steps can wait for approval at once if each one has a distinct `UNIQUE_STEP_ID`. Slack spreads button clicks across every open connection that shares the app token, so a click can reach the wrong step. When that happens, the clicker gets an ephemeral "🔄 please click again" note.
+Several steps can wait for approval at once if each one has a distinct `UNIQUE_STEP_ID`. Slack sends each button click to any one of the connections that share the app token, so a click can reach the wrong step. When it does, that step relays the click as a short-lived thread reply under the message. The owning step checks its thread every 6 seconds, applies the click as if it had received it directly, and deletes the reply. The click counts on the first try; it just takes a moment to show.
+
+The relay needs the `channels:history` scope, plus `groups:history` for private channels. Without them, the action logs a warning and falls back to asking the user to click again.
+
+## Upgrading to v1.2.0
+
+Add `channels:history` and `groups:history` to the Slack app's bot scopes (see the manifest below), then reinstall the app to your workspace. No workflow changes are needed.
 
 # How To Use
 
@@ -53,7 +62,9 @@ Several steps can wait for approval at once if each one has a distinct `UNIQUE_S
             "bot": [
                 "app_mentions:read",
                 "channels:join",
+                "channels:history",
                 "chat:write",
+                "groups:history",
                 "users:read"
             ]
         }
@@ -76,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: send approval
-        uses: elitenomad/slack-approval@v1.1.0
+        uses: elitenomad/slack-approval@v1.2.0
         env:
           SLACK_APP_TOKEN: ${{ secrets.SLACK_APP_TOKEN }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

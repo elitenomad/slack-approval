@@ -33,11 +33,14 @@ function setup(opts: { config?: Partial<ApprovalConfig>; required?: string[]; mi
     minimumApprovalCount: config.minimumApprovalCount,
   });
   const fake = createFakeChat();
-  const message = createApprovalMessage({ chat: fake.chat, channelId: "C1", config, state, step });
+  const message = createApprovalMessage({ chat: fake.chat, channelId: "C1", config, state, step, now: () => NOW });
   return { fake, state, message };
 }
 
 const texts = (blocks: any[]) => JSON.stringify(blocks);
+const NOW = new Date("2026-12-23T03:11:00Z");
+const WHEN = "<!date^1797995460^{date_short_pretty} {time}|2026-12-23T03:11:00.000Z>";
+const lastLine = (blocks: any[]) => blocks[blocks.length - 1];
 
 describe("publish", () => {
   it("posts a new default request with status and step-scoped buttons, returning its ts", async () => {
@@ -173,5 +176,64 @@ describe("showCancelled", () => {
     const blocks = fake.last().args.blocks;
     expect(texts(blocks)).toContain("Request Cancelled");
     expect(texts(blocks)).not.toContain("slack-approval-");
+  });
+});
+
+describe("Outcome line", () => {
+  it("Approved: appended after successMessagePayload, naming every approver", async () => {
+    const { fake, state, message } = setup({
+      config: { successMessagePayload: { text: "shipped", blocks: [{ type: "section" }] } },
+    });
+    await message.publish();
+    state.approve("U1");
+    state.approve("U2");
+    await message.showApproved();
+    expect(lastLine(fake.last().args.blocks)).toEqual({
+      type: "context",
+      elements: [{ type: "mrkdwn", text: `✅ Approved by <@U1>, <@U2> · ${WHEN}` }],
+    });
+  });
+
+  it("Rejected: a text-only failMessagePayload is shown as a block, followed by who rejected", async () => {
+    const { fake, message } = setup({ config: { failMessagePayload: { text: "Denied 🤦" } } });
+    await message.publish();
+    await message.showRejected("U2");
+    const upd = fake.last().args;
+    expect(upd.text).toBe("Denied 🤦");
+    expect(upd.blocks).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: "Denied 🤦" } },
+      { type: "context", elements: [{ type: "mrkdwn", text: `❌ Rejected by <@U2> · ${WHEN}` }] },
+    ]);
+  });
+
+  it("Cancelled: says cancelled, not rejected, even with the shared failMessagePayload", async () => {
+    const { fake, message } = setup({ config: { failMessagePayload: { text: "Denied" } } });
+    await message.publish();
+    await message.showCancelled();
+    expect(lastLine(fake.last().args.blocks).elements[0].text).toBe(
+      `⏹ Cancelled: job cancelled or timed out · ${WHEN}`,
+    );
+  });
+
+  it("default Rejected request ends with the outcome line and has no buttons", async () => {
+    const { fake, message } = setup();
+    await message.publish();
+    await message.showRejected("U2");
+    const blocks = fake.last().args.blocks;
+    expect(lastLine(blocks).elements[0].text).toContain("❌ Rejected by <@U2>");
+    expect(texts(blocks)).not.toContain("slack-approval-");
+  });
+});
+
+describe("Slack's 50-block limit", () => {
+  it("the Outcome line replaces the last block when the payload is already full", async () => {
+    const full = Array.from({ length: 50 }, (_, i) => ({ type: "section", text: { type: "mrkdwn", text: `b${i}` } }));
+    const { fake, state, message } = setup({ minimum: 1, config: { successMessagePayload: { blocks: full } } });
+    await message.publish();
+    state.approve("U1");
+    await message.showApproved();
+    const blocks = fake.last().args.blocks;
+    expect(blocks).toHaveLength(50);
+    expect(lastLine(blocks).type).toBe("context");
   });
 });

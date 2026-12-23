@@ -24,21 +24,22 @@ Domain terms (Step, Run identity, Step action id, Approval message, Status block
 | `src/step.ts` | `readStep(stepId)`: GitHub run context + Run identity. |
 | `src/state.ts` | `ApprovalState`: Required approvers, Approvers, Minimum approval count. |
 | `src/message/` | **Approval message module**. `createApprovalMessage({ chat, channelId, config, state, step })` → `publish`, `showQueued`, `showProgress`, `showApproved`, `showRejected`, `showCancelled`. Owns `ts`, channel, payload fallbacks, button ids and the block layout (`blocks.ts` is internal; don't import it from outside). |
-| `src/handlers.ts` | Approve/Reject button handlers: validate the click, apply it to `ApprovalState`, call message transitions, call `exit`. |
+| `src/handlers.ts` | `createClickHandler`: all approval rules for a Click (direct or relayed) → `ApprovalState`, message transitions, `exit`. Bolt adapters: `createButtonHandler` (own buttons), `createForeignClickHandler` (relays other Steps' clicks), `handleRelayedClick`. |
+| `src/relay/` | **Click relay**. `relayClick()` posts a thread reply with `slack_approval_click` metadata; `watchRelays()` checks the Step's own thread every ~6s (jittered, `oldest` = Step start, paginated), trusts only replies whose `bot_id` is this bot's (`auth.test`), applies each relay once, deletes it; `stop()` sweeps leftovers. Unconsumed relays delete themselves after 60s. `canReadRelays()` is probed at startup; without the history scope the Step neither relays nor watches. |
 
 **Socket Mode, not webhooks.** The Bolt `App` opens an outbound WebSocket, so the runner needs no public ingress. Port 3000 is irrelevant.
 
 **Exit is deferred.** Handlers and `cancelHandler` call `signalExit(code)` (first call wins). `run()` awaits that, stops the app, then `process.exit(code)`.
 
-**State is in-memory**, one process per Step. No persistence, by design.
+**State is in-memory**, one process per Step. No persistence, by design. Once Approved or Rejected (`state.isDecided`) every later click is refused, and `approve`/`reject` record the decision before any Slack call so overlapping clicks can't both pass.
 
-**Message rendering.** Every transition re-renders the whole message from the Base payload + current `ApprovalState`; nothing patches stored blocks. The two trailing blocks are the Status blocks. Updates always go to the configured `SLACK_CHANNEL_ID`. `showQueued` is best effort; the other transitions throw on Slack errors and the handler decides what to tell the user.
+**Message rendering.** Final messages (approved/rejected/cancelled) always end with an Outcome line, and text-only payloads are rendered as a section block (Slack's `chat.update` keeps old blocks when `blocks` is omitted). Every transition re-renders the whole message from the Base payload + current `ApprovalState`; nothing patches stored blocks. The two trailing blocks are the Status blocks. Updates always go to the configured `SLACK_CHANNEL_ID`. `showQueued` is best effort; the other transitions throw on Slack errors and the handler decides what to tell the user.
 
-**Parallel Steps.** Each Step registers handlers for its own Step action ids (`slack-approval-{approve|reject}-{UNIQUE_STEP_ID}`); every caller must pass a distinct `UNIQUE_STEP_ID`. Steps sharing one app token each open a socket, and Slack spreads clicks across them, so a catch-all acks Foreign clicks and asks the user to click again. Handlers also ignore clicks whose button value isn't this run's Run identity.
+**Parallel Steps.** Each Step registers handlers for its own Step action ids (`slack-approval-{approve|reject}-{UNIQUE_STEP_ID}`); every caller must pass a distinct `UNIQUE_STEP_ID`. Steps sharing one app token each open a socket, and Slack delivers each click to any one of them, so a catch-all acks Foreign clicks and passes them on through the Click relay (needs `channels:history` / `groups:history`; falls back to "click again" if the relay can't be posted). Handlers also ignore clicks whose button value isn't this run's Run identity.
 
 ## Testing
 
-Tests go through module interfaces. One adapter fakes the Slack seam: `src/message/fake-chat.ts` records `postMessage` / `update` / `postEphemeral` and can be told to fail. Handler tests use the real Approval message with that fake. Not yet covered: `index.ts` (signals, catch-all, exit).
+Tests go through module interfaces. One adapter fakes the Slack seam: `src/message/fake-chat.ts` records `postMessage` / `update` / `postEphemeral` / `delete` / `conversations.replies`, stores thread replies, and can be told to fail with a Slack error code. Handler tests use the real Approval message and Click relay with that fake, including a misrouted click end to end. Not yet covered: `index.ts` (signals, catch-all, exit).
 
 ## Configuration surface
 
