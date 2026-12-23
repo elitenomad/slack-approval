@@ -1,26 +1,28 @@
 # slack-approval
 
-custom action to send approval request to Slack
+GitHub Action that posts an approval request to Slack and blocks the workflow step until the configured approvers respond. It uses Slack Socket Mode, so the runner needs no public URL.
 
-
-## trigger
+## Request
 <image src="img/approve_at_reply.png" width="800" height="300" />
 
-- When action is triggered, Post or Update in Slack, a reply message appears simultaneously with "Approve" and "Reject" buttons
-## approve
+- When the step runs, it posts a new message to `SLACK_CHANNEL_ID`, or updates the message at `baseMessageTs`, with **✅ Approve (N needed)** and **❌ Reject** buttons.
+- Only users in `approvers` can click. Each click briefly shows "⏳ Queued…", then the status updates with who has approved and how many approvals remain.
+
+## Approve
 <image src="img/approved.png" width="800" height="100" />
 
-- Clicking on "Approve" will execute next steps
+- Once `minimumApprovalCount` approvals are in, the step succeeds and the next steps run.
+- The message is replaced with `successMessagePayload` (screenshot above). Without one, the request stays up with an "🎉 Approval Complete!" status.
 
-## reject and cancel
+## Reject and cancel
 <image src="img/rejected.png" width="800" height="100" />
-<image src="img/canceled.png" width="800" height="100" />
 
-- Clicking on "Reject" or "cancel workflow" will cause workflow to fail and update reply message
+- Clicking **Reject**, cancelling the workflow, or hitting `timeout-minutes` fails the step.
+- The message is replaced with `failMessagePayload` (screenshot above). Without one, the buttons are replaced by "❌ Request Rejected · Rejected by @user" or "⏹ Request Cancelled".
 
+## Parallel approval steps
 
-
-
+Several steps can wait for approval at once if each one has a distinct `UNIQUE_STEP_ID`. Slack spreads button clicks across every open connection that shares the app token, so a click can reach the wrong step. When that happens, the clicker gets an ephemeral "🔄 please click again" note.
 
 # How To Use
 
@@ -29,7 +31,7 @@ custom action to send approval request to Slack
 ```json
 {
     "display_information": {
-        "name": "ApprveApp"
+        "name": "ApproveApp"
     },
     "features": {
         "bot_user": {
@@ -58,14 +60,14 @@ custom action to send approval request to Slack
 }
 ```
 
-- set workflow step
+- Add the workflow step. The action is bundled into `dist/`, so no `npm install` or checkout is needed first.
 ```yaml
 jobs:
   approval:
     runs-on: ubuntu-latest
     steps:
       - name: send approval
-        uses: elitenomad/slack-approval@v1.0.3
+        uses: elitenomad/slack-approval@v1.1.0
         env:
           SLACK_APP_TOKEN: ${{ secrets.SLACK_APP_TOKEN }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
@@ -104,7 +106,7 @@ jobs:
 
   - `UNIQUE_STEP_ID`
 
-    - UNIQUE ID to differentiate the value of the html input elements
+    - Identifies this approval step. Must be different for every approval step that can be waiting at the same time.
 
 ## Set Inputs
 
@@ -121,15 +123,15 @@ jobs:
     - Optional (default: "1")
 
   - `baseMessagePayload`
-    - The base message payload to display. If not set, will use default message from README. To customize, provide Slack message payload JSON
+    - Slack message payload JSON shown above the approval status and buttons. If not set, a default request is shown with the actor, repo, run URL, workflow and runner OS.
     - Optional (default: "{}")
 
   - `successMessagePayload`
-    - The message body indicating approval is success. If not set, will use baseMessagePayload.
+    - Slack message payload JSON shown once approved. If not set, the request stays up with an "Approval Complete" status.
     - Optional (default: "{}")
 
   - `failMessagePayload`
-    - The message body indicating approval is fail. If not set, will use baseMessagePayload.
+    - Slack message payload JSON shown when rejected or cancelled. If not set, the buttons are replaced with a "Request Rejected" or "Request Cancelled" status.
     - Optional (default: "{}")
 
 

@@ -26,12 +26,12 @@ inputs:
     default: |
       {}
   successMessagePayload:
-    description: "The message body indicating approval is success. If not set, will use baseMessagePayload."
+    description: "Slack message payload JSON shown once approved. If not set, the request is shown with an 'Approval Complete' status."
     required: false
     default: |
       {}
   failMessagePayload:
-    description: "The message body indicating approval is fail. If not set, will use baseMessagePayload."
+    description: "Slack message payload JSON shown when rejected or cancelled. If not set, the request is shown with a 'Request Rejected' or 'Request Cancelled' status."
     required: false
     default: |
       {}
