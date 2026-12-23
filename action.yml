@@ -2,7 +2,7 @@ name: elitenomad/slack-approval
 description: Custom action to send approval request to Slack from Github, allowing only specified approvers
 author: Pranava S Balugari
 runs:
-  using: "node20"
+  using: "node24"
   main: "dist/index.js"
 branding:
   icon: check-circle
