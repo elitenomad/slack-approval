@@ -1,6 +1,15 @@
 # slack-approval
 
-GitHub Action that posts an approval request to Slack and blocks the workflow step until the configured approvers respond. It uses Slack Socket Mode, so the runner needs no public URL.
+A GitHub Action that pauses a workflow until the right people approve it in Slack. It uses Slack Socket Mode, so the runner needs no public URL.
+
+## Why this fork
+
+This is a maintained fork of [TigerWest/slack-approval](https://github.com/TigerWest/slack-approval), which has had no updates since November 2024. I fixed the issues that stopped it working as a deployment gate and released the changes as v1.0.4 to v1.1.0:
+
+- The "Approve" and "Reject" buttons sit in the main message instead of a thread reply.
+- Button IDs include `UNIQUE_STEP_ID`, so one workflow can run several approval steps in parallel.
+- Approve and reject each update the message with your own `successMessagePayload` or `failMessagePayload`. Without those, the message shows an "Approval Complete", "Request Rejected" or "Request Cancelled" status.
+- v1.1.0 bundles the action into `dist/` (no `npm install` needed), shows a "Queued…" notice on each click, and asks the user to click again when Slack delivers a click to the wrong parallel step.
 
 ## Request
 <image src="img/approve_at_reply.png" width="800" height="300" />
